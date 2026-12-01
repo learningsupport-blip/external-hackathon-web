@@ -609,10 +609,16 @@ export function HackathonEditor({ initial, categories, role }: { initial: Hackat
                 }} type="button">{statusLabel(target)}</button>
               ))}
             </div>
-            {hackathon.lifecycle === "draft" || hackathon.lifecycle === "published" ? (
+            {hackathon.lifecycle === "draft" || hackathon.lifecycle === "in_review" || hackathon.lifecycle === "published" ? (
               <button className="text-sm font-semibold text-danger" onClick={async () => {
                 const published = hackathon.lifecycle === "published";
-                if (!window.confirm(published ? "Delete this published hackathon? It will leave the public site." : "Delete this draft?")) return;
+                const waiting = hackathon.lifecycle === "in_review";
+                const message = published
+                  ? "Delete this published hackathon? It will leave the public site."
+                  : waiting
+                    ? "Delete this hackathon awaiting approval?"
+                    : "Delete this draft?";
+                if (!window.confirm(message)) return;
                 try {
                   await send(`/api/v1/admin/hackathons/${hackathon.id}`, "DELETE");
                   window.location.href = "/admin/hackathons";

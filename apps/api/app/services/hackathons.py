@@ -710,8 +710,8 @@ def change_lifecycle(db: Session, actor: User, hackathon: Hackathon, target: str
 
 
 def delete_draft(db: Session, actor: User, hackathon: Hackathon) -> None:
-    if hackathon.lifecycle not in {Lifecycle.draft.value, Lifecycle.published.value}:
-        raise AppError(409, "not_draft", "Only drafts and published hackathons can be deleted")
+    if hackathon.lifecycle not in {Lifecycle.draft.value, Lifecycle.in_review.value, Lifecycle.published.value}:
+        raise AppError(409, "not_draft", "Only drafts, hackathons awaiting approval, and published hackathons can be deleted")
     write_audit(
         db,
         action="hackathon.deleted",

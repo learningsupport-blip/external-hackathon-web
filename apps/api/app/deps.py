@@ -75,7 +75,7 @@ def can_edit(db: Session, user: User, hackathon: Hackathon) -> bool:
     if user.role == Role.super_admin.value:
         return True
     if user.role == Role.editor.value:
-        return hackathon.lifecycle in {"draft", "in_review"}
+        return True
     if user.role != Role.coordinator.value:
         return False
     row = get_member(db, hackathon.id, user.id)
