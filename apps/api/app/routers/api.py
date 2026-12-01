@@ -33,6 +33,9 @@ from app.schemas import (
     CalendarEvent,
     CalendarResponse,
     CategoryOut,
+    CollegeIn,
+    CollegeOut,
+    CollegeOut,
     CoordinatorIn,
     CreateUserIn,
     DeliverableIn,
@@ -158,8 +161,32 @@ def dev_login(
 
 
 @router.get("/auth/options", response_model=SignupOptions)
-def auth_options() -> SignupOptions:
-    return SignupOptions.model_validate(accounts.signup_options())
+def auth_options(db: Session = Depends(get_db)) -> SignupOptions:
+    return SignupOptions.model_validate(accounts.signup_options(db))
+
+
+@router.get("/admin/colleges", response_model=list[CollegeOut])
+def admin_colleges(request: Request, db: Session = Depends(get_db)) -> list[CollegeOut]:
+    actor = require_user(request, db)
+    require_super_admin(actor)
+    return [CollegeOut(id=row.id, name=row.name) for row in accounts.list_colleges(db)]
+
+
+@router.post("/admin/colleges", response_model=CollegeOut, status_code=201)
+def create_college(payload: CollegeIn, request: Request, db: Session = Depends(get_db)) -> CollegeOut:
+    check_origin(request)
+    actor = require_user(request, db)
+    require_super_admin(actor)
+    row = accounts.add_college(db, payload.name)
+    return CollegeOut(id=row.id, name=row.name)
+
+
+@router.delete("/admin/colleges/{college_id}", status_code=204)
+def remove_college(college_id: UUID, request: Request, db: Session = Depends(get_db)) -> None:
+    check_origin(request)
+    actor = require_user(request, db)
+    require_super_admin(actor)
+    accounts.delete_college(db, college_id)
 
 
 @router.post("/auth/email/code", response_model=EmailCodeOut)

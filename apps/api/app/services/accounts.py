@@ -7,10 +7,10 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import and_, delete, or_, select
 from sqlalchemy.orm import Session
 
-from app.accounts import BATCHES, COUNTRIES, UNIVERSITIES
+from app.accounts import BATCHES, COUNTRIES
 from app.config import Settings
 from app.errors import AppError
-from app.models import EmailVerification, Role, Session as DbSession, User
+from app.models import College, EmailVerification, Role, Session as DbSession, User
 from app.security import hash_password, hash_token, verify_password
 from app.services.mail import deliver
 
@@ -19,12 +19,41 @@ TOKEN_MINUTES = 30
 MAX_ATTEMPTS = 5
 
 
-def signup_options() -> dict:
+def college_names(db: Session) -> list[str]:
+    return list(db.scalars(select(College.name).order_by(College.name)).all())
+
+
+def signup_options(db: Session) -> dict:
     return {
         "countries": [{"code": code, "dial": dial, "label": f"{dial} {code}"} for code, dial in COUNTRIES],
-        "universities": list(UNIVERSITIES),
+        "universities": college_names(db),
         "batches": list(BATCHES),
     }
+
+
+def list_colleges(db: Session) -> list[College]:
+    return list(db.scalars(select(College).order_by(College.name)).all())
+
+
+def add_college(db: Session, name: str) -> College:
+    cleaned = name.strip()
+    if cleaned.lower() == "others":
+        raise AppError(422, "invalid_college", "Others is already available as a choice")
+    existing = db.scalar(select(College).where(College.name.ilike(cleaned)))
+    if existing is not None:
+        raise AppError(409, "college_exists", "That college is already on the list")
+    row = College(name=cleaned)
+    db.add(row)
+    db.flush()
+    return row
+
+
+def delete_college(db: Session, college_id) -> None:
+    row = db.get(College, college_id)
+    if row is None:
+        raise AppError(404, "not_found", "College not found")
+    db.delete(row)
+    db.flush()
 
 
 def purge_expired(db: Session) -> None:
@@ -82,7 +111,9 @@ def register_user(db: Session, payload) -> User:
     _check_choice(payload.phone_country, {code for code, _dial in COUNTRIES}, "Choose a country code")
     if payload.phone_country == "IN" and len(payload.phone) != 10:
         raise AppError(422, "invalid_phone", "Enter a 10-digit mobile number")
-    _check_choice(payload.university, set(UNIVERSITIES), "Select a university from the list")
+    university = payload.university.strip()
+    if not university or university.lower() == "others" or len(university) > 200:
+        raise AppError(422, "invalid_college", "Enter your college name")
     _check_choice(payload.batch, set(BATCHES), "Select a batch")
     row = db.get(EmailVerification, payload.email)
     if (
@@ -108,7 +139,7 @@ def register_user(db: Session, payload) -> User:
         last_name=payload.last_name,
         phone_country=payload.phone_country,
         phone=payload.phone,
-        university=payload.university,
+        university=university,
         batch=payload.batch,
         niat_id=payload.niat_id,
         password_hash=hash_password(payload.password),

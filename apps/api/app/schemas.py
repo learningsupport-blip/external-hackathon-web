@@ -99,6 +99,23 @@ class SignupOptions(BaseModel):
     batches: list[str]
 
 
+class CollegeIn(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+
+    @field_validator("name")
+    @classmethod
+    def name_ok(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned or cleaned.lower() == "others":
+            raise ValueError("Enter a college name")
+        return cleaned
+
+
+class CollegeOut(BaseModel):
+    id: UUID
+    name: str
+
+
 class EmailCodeIn(BaseModel):
     email: str
 

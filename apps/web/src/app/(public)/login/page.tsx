@@ -48,6 +48,7 @@ export default function LoginPage() {
   const [codeEmail, setCodeEmail] = useState<string | null>(null);
   const [verifiedEmail, setVerifiedEmail] = useState<string | null>(null);
   const [verificationToken, setVerificationToken] = useState<string | null>(null);
+  const [university, setUniversity] = useState("");
 
   useEffect(() => {
     fetch("/api/v1/auth/options")
@@ -113,8 +114,13 @@ export default function LoginPage() {
     const email = String(data.get("email") || "").trim().toLowerCase();
     const password = String(data.get("password") || "");
     const confirm = String(data.get("confirm") || "");
+    const chosenUniversity = university === "__other__" ? String(data.get("university_other") || "").trim() : university;
     if (password !== confirm) {
       setError("Passwords do not match");
+      return;
+    }
+    if (!chosenUniversity) {
+      setError(university === "__other__" ? "Enter your college name" : "Select a university");
       return;
     }
     if (!verificationToken || verifiedEmail !== email) {
@@ -133,7 +139,7 @@ export default function LoginPage() {
         last_name: String(data.get("last_name") || ""),
         phone_country: String(data.get("phone_country") || "IN"),
         phone: String(data.get("phone") || ""),
-        university: String(data.get("university") || ""),
+        university: chosenUniversity,
         batch: String(data.get("batch") || ""),
         niat_id: String(data.get("niat_id") || ""),
         password,
@@ -423,12 +429,16 @@ export default function LoginPage() {
 
           <div>
             <label className={label} htmlFor="university">University name <span className="text-danger">*</span></label>
-            <select id="university" name="university" required className={field} defaultValue="">
+            <select id="university" name="university" required className={field} value={university} onChange={(event) => setUniversity(event.target.value)}>
               <option value="" disabled>Select university</option>
               {(options?.universities || []).map((name) => (
                 <option key={name} value={name}>{name}</option>
               ))}
+              <option value="__other__">Others</option>
             </select>
+            {university === "__other__" ? (
+              <input name="university_other" required placeholder="Enter your college name" className={`${field} mt-2`} />
+            ) : null}
           </div>
 
           <div>
