@@ -14,6 +14,7 @@ const links = [
   ["/admin/queries", "Questions"],
   ["/admin/notifications", "Notifications"],
   ["/admin/announcements", "Announcements"],
+  ["/admin/colleges", "Colleges"],
   ["/admin/staff", "Staff"],
   ["/admin/users", "Users"],
 ];

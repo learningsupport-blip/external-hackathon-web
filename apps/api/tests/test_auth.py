@@ -1,3 +1,39 @@
+def test_a_student_can_type_a_college_that_is_not_listed(client):
+    sent = client.post("/api/v1/auth/email/code", json={"email": "other@example.com"})
+    code = sent.json()["dev_code"]
+    token = client.post("/api/v1/auth/email/confirm", json={"email": "other@example.com", "code": code}).json()["verification_token"]
+    created = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": "other@example.com",
+            "verification_token": token,
+            "first_name": "Asha",
+            "last_name": "Rao",
+            "phone_country": "IN",
+            "phone": "9876543211",
+            "university": "City Evening College",
+            "batch": "2025",
+            "niat_id": "N25H05F9975",
+            "password": "Hackhub1",
+        },
+    )
+    assert created.status_code == 201, created.text
+
+
+def test_a_super_admin_can_add_and_remove_a_college(client):
+    from tests.test_core import login
+
+    login(client, "admin@hackhub.test")
+    added = client.post("/api/v1/admin/colleges", json={"name": "Sample Evening College"})
+    assert added.status_code == 201, added.text
+    options = client.get("/api/v1/auth/options")
+    assert "Sample Evening College" in options.json()["universities"]
+    removed = client.delete(f"/api/v1/admin/colleges/{added.json()['id']}")
+    assert removed.status_code == 204
+    again = client.get("/api/v1/auth/options")
+    assert "Sample Evening College" not in again.json()["universities"]
+
+
 def test_registration_requires_a_verified_email_and_then_signs_in(client):
     blocked = client.post(
         "/api/v1/auth/register",
