@@ -171,6 +171,9 @@ def test_an_editor_cannot_publish_and_students_hear_only_after_approval(client):
         "/api/v1/admin/notifications",
         json={"hackathon_id": created["id"], "title": "Not yet", "body": "Editors cannot send this."},
     ).status_code == 403
+    assert client.get(f"/api/v1/admin/hackathons/{created['id']}").status_code == 200
+    edited = client.patch(f"/api/v1/admin/hackathons/{created['id']}", json={"short_description": "Editor update"})
+    assert edited.status_code == 200, edited.text
     assert client.post(f"/api/v1/admin/hackathons/{created['id']}/lifecycle", json={"lifecycle": "published"}).status_code == 403
     review = client.post(f"/api/v1/admin/hackathons/{created['id']}/lifecycle", json={"lifecycle": "in_review"})
     assert review.status_code == 200, review.text
@@ -183,6 +186,12 @@ def test_an_editor_cannot_publish_and_students_hear_only_after_approval(client):
     login(client, "admin@hackhub.test")
     published = client.post(f"/api/v1/admin/hackathons/{created['id']}/lifecycle", json={"lifecycle": "published"})
     assert published.status_code == 200, published.text
+    client.post("/api/v1/auth/logout")
+    login(client, "editor@hackhub.test", "Eden Editor")
+    still = client.patch(f"/api/v1/admin/hackathons/{created['id']}", json={"short_description": "Still editable"})
+    assert still.status_code == 200, still.text
+    extra = create_hackathon(client, name="Disposable draft")
+    assert client.delete(f"/api/v1/admin/hackathons/{extra['id']}").status_code == 204
     client.post("/api/v1/auth/logout")
     login(client, "student@hackhub.test", "Sam Student")
     notes = client.get("/api/v1/notifications").json()

@@ -9,7 +9,7 @@ import { readError } from "@/lib/http";
 export function HackathonRowActions({ id, lifecycle }: { id: string; lifecycle: string }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
-  const canDelete = lifecycle === "draft" || lifecycle === "published";
+  const canDelete = lifecycle === "draft" || lifecycle === "in_review" || lifecycle === "published";
 
   return (
     <div className="flex flex-col items-end gap-1">
@@ -26,7 +26,13 @@ export function HackathonRowActions({ id, lifecycle }: { id: string; lifecycle: 
             className="grid h-8 w-8 place-items-center rounded-lg text-danger hover:bg-rose-50"
             onClick={async () => {
               const published = lifecycle === "published";
-              if (!window.confirm(published ? "Delete this published hackathon? It will leave the public site." : "Delete this draft?")) return;
+              const waiting = lifecycle === "in_review";
+              const message = published
+                ? "Delete this published hackathon? It will leave the public site."
+                : waiting
+                  ? "Delete this hackathon awaiting approval?"
+                  : "Delete this draft?";
+              if (!window.confirm(message)) return;
               setError(null);
               const response = await fetch(`/api/v1/admin/hackathons/${id}`, { method: "DELETE" });
               if (!response.ok) {
