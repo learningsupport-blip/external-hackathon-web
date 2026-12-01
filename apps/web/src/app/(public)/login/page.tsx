@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useState } from "react";
+import Link from "next/link";
 import { Bell, Bookmark, CalendarClock, Check, MessageCircleQuestionMark, Zap } from "lucide-react";
 import { readError } from "@/lib/http";
 
@@ -35,7 +36,7 @@ function destination(role: string) {
 }
 
 export default function LoginPage() {
-  const [mode, setMode] = useState<"create" | "signin">("create");
+  const [mode, setMode] = useState<"create" | "signin" | "reset">("create");
   const [options, setOptions] = useState<Options | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -171,6 +172,60 @@ export default function LoginPage() {
     window.location.href = destination(user.role);
   }
 
+  async function sendReset(email: string) {
+    setBusy(true);
+    setError(null);
+    setInfo(null);
+    setDevCode(null);
+    const response = await fetch("/api/v1/auth/password/forgot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email }),
+    });
+    setBusy(false);
+    const text = await response.text();
+    if (!response.ok) {
+      setError(readError(text));
+      return;
+    }
+    const body = JSON.parse(text) as { message: string; dev_code?: string | null };
+    setCodeEmail(email.trim().toLowerCase());
+    setInfo(body.message);
+    setDevCode(body.dev_code || null);
+  }
+
+  async function onReset(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const password = String(data.get("password") || "");
+    const confirm = String(data.get("confirm") || "");
+    if (password !== confirm) {
+      setError("Passwords do not match");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const response = await fetch("/api/v1/auth/password/reset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: String(data.get("email") || ""),
+        code,
+        password,
+      }),
+    });
+    setBusy(false);
+    const text = await response.text();
+    if (!response.ok) {
+      setError(readError(text));
+      return;
+    }
+    setMode("signin");
+    setInfo("Password updated. Sign in with the new password.");
+    setDevCode(null);
+    setCode("");
+  }
+
   return (
     <div className="rise mx-auto grid max-w-5xl overflow-hidden rounded-3xl border-[1.5px] border-ink bg-card shadow-[6px_6px_0_var(--ink)] lg:grid-cols-[0.9fr_1.1fr]">
       <aside className="ink-grid hidden flex-col justify-between gap-10 p-8 lg:flex">
@@ -197,13 +252,61 @@ export default function LoginPage() {
         <button aria-pressed={mode === "create"} className={mode === "create" ? "is-on" : ""} type="button" onClick={() => { setMode("create"); setError(null); }}>
           Create account
         </button>
-        <button aria-pressed={mode === "signin"} className={mode === "signin" ? "is-on" : ""} type="button" onClick={() => { setMode("signin"); setError(null); }}>
+        <button aria-pressed={mode === "signin" || mode === "reset"} className={mode === "signin" || mode === "reset" ? "is-on" : ""} type="button" onClick={() => { setMode("signin"); setError(null); }}>
           Sign in
         </button>
       </div>
-      <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">{mode === "create" ? "Create your account" : "Sign in"}</h1>
+      <h1 className="text-3xl font-extrabold tracking-tight md:text-4xl">{mode === "create" ? "Create your account" : mode === "reset" ? "Reset your password" : "Sign in"}</h1>
 
-      {mode === "signin" ? (
+      {mode === "reset" ? (
+        <form className="mt-6 space-y-4" onSubmit={onReset}>
+          <div>
+            <label className={label} htmlFor="reset-email">Email <span className="text-danger">*</span></label>
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <input id="reset-email" name="email" type="email" required autoComplete="email" className={field} />
+              <button
+                className="btn px-4"
+                disabled={busy}
+                type="button"
+                onClick={(event) => {
+                  const email = String(new FormData(event.currentTarget.form!).get("email") || "");
+                  if (!email.includes("@")) {
+                    setError("Enter an email address");
+                    return;
+                  }
+                  void sendReset(email);
+                }}
+              >
+                Send code
+              </button>
+            </div>
+          </div>
+          {codeEmail ? (
+            <>
+              {info ? <p className="text-sm text-muted">{info}{devCode ? ` Code: ${devCode}` : ""}</p> : null}
+              <div>
+                <label className={label} htmlFor="reset-code">Code <span className="text-danger">*</span></label>
+                <input id="reset-code" inputMode="numeric" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} className={field} />
+              </div>
+              <div>
+                <label className={label} htmlFor="reset-password">New password <span className="text-danger">*</span></label>
+                <input id="reset-password" name="password" type="password" required autoComplete="new-password" className={field} />
+              </div>
+              <div>
+                <label className={label} htmlFor="reset-confirm">Confirm password <span className="text-danger">*</span></label>
+                <input id="reset-confirm" name="confirm" type="password" required autoComplete="new-password" className={field} />
+              </div>
+            </>
+          ) : null}
+          {error ? <p className="rise rounded-xl border-[1.5px] border-danger bg-rose-50 px-3 py-2 text-sm font-semibold text-danger" role="alert">{error}</p> : null}
+          <button className="btn btn-primary w-full py-3" disabled={busy || !codeEmail || code.length !== 6} type="submit">
+            Update password
+          </button>
+          <p className="text-center text-sm text-muted">
+            <button className="link-arrow" type="button" onClick={() => { setMode("signin"); setError(null); }}>Back to sign in</button>
+          </p>
+        </form>
+      ) : mode === "signin" ? (
         <form className="mt-6 space-y-4" onSubmit={onSignIn}>
           <div>
             <label className={label} htmlFor="signin-email">Email <span className="text-danger">*</span></label>
@@ -214,9 +317,16 @@ export default function LoginPage() {
             <input id="signin-password" name="password" type="password" required autoComplete="current-password" className={field} />
           </div>
           {error ? <p className="rise rounded-xl border-[1.5px] border-danger bg-rose-50 px-3 py-2 text-sm font-semibold text-danger" role="alert">{error}</p> : null}
+          {info && !error ? <p className="text-sm text-muted">{info}</p> : null}
           <button className="btn btn-primary w-full py-3" disabled={busy} type="submit">
             Sign in
           </button>
+          <p className="text-center text-sm text-muted">
+            <button className="link-arrow" type="button" onClick={() => { setMode("reset"); setError(null); setInfo(null); }}>Forgot password?</button>
+          </p>
+          <p className="text-center text-sm text-muted">
+            Invited as staff? <Link className="link-arrow" href="/staff">Set up your account</Link>
+          </p>
           <p className="text-center text-sm text-muted">
             Need an account?{" "}
             <button className="link-arrow" type="button" onClick={() => { setMode("create"); setError(null); }}>
