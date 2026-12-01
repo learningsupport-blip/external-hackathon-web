@@ -81,6 +81,7 @@ class User(Base):
     university: Mapped[str | None] = mapped_column(String(200))
     batch: Mapped[str | None] = mapped_column(String(40))
     niat_id: Mapped[str | None] = mapped_column(String(16), unique=True)
+    employee_id: Mapped[str | None] = mapped_column(String(32), unique=True)
     password_hash: Mapped[str | None] = mapped_column(String(200))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     avatar_url: Mapped[str | None] = mapped_column(String(1000))

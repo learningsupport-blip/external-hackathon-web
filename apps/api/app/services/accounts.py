@@ -1,5 +1,6 @@
 """Email codes and student account creation."""
 
+import re
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -118,6 +119,115 @@ def register_user(db: Session, payload) -> User:
     db.delete(row)
     db.flush()
     return user
+
+
+STAFF_ROLES = {Role.communicator.value, Role.editor.value, Role.coordinator.value}
+
+
+def list_staff(db: Session) -> list[User]:
+    return list(
+        db.scalars(select(User).where(User.role.in_(STAFF_ROLES)).order_by(User.name)).all()
+    )
+
+
+def invite_staff(db: Session, email: str, role: str) -> User:
+    existing = db.scalar(select(User).where(User.email == email))
+    if existing is not None and existing.password_hash:
+        raise AppError(409, "account_exists", "This person already has an account. Change their role from the list.")
+    if existing is not None and existing.role == Role.super_admin.value:
+        raise AppError(403, "forbidden", "A super administrator cannot be invited this way")
+    if existing is None:
+        existing = User(email=email, name=email.split("@")[0], role=role)
+        db.add(existing)
+    else:
+        existing.role = role
+    db.flush()
+    return existing
+
+
+def update_staff_role(db: Session, user_id, role: str) -> User:
+    user = db.get(User, user_id)
+    if user is None or user.role not in STAFF_ROLES:
+        raise AppError(404, "not_found", "Staff member not found")
+    user.role = role
+    db.flush()
+    return user
+
+
+def delete_staff(db: Session, actor: User, user_id) -> None:
+    user = db.get(User, user_id)
+    if user is None or user.role not in STAFF_ROLES:
+        raise AppError(404, "not_found", "Staff member not found")
+    if user.id == actor.id:
+        raise AppError(403, "forbidden", "You cannot delete your own account")
+    db.delete(user)
+    db.flush()
+
+
+def claim_staff(db: Session, payload) -> User:
+    _password_ok(payload.password)
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is None or user.role not in STAFF_ROLES:
+        raise AppError(403, "not_invited", "This email was not invited")
+    if user.password_hash:
+        raise AppError(409, "account_exists", "This account already has a password. Sign in instead.")
+    taken = db.scalar(select(User.id).where(User.employee_id == payload.employee_id, User.id != user.id))
+    if taken:
+        raise AppError(409, "employee_id_taken", "This employee ID is already used")
+    first, _, last = payload.name.partition(" ")
+    user.name = payload.name.strip()
+    user.first_name = first
+    user.last_name = last or None
+    user.employee_id = payload.employee_id
+    user.password_hash = hash_password(payload.password)
+    user.email_verified_at = datetime.now(UTC)
+    db.flush()
+    return user
+
+
+def request_password_reset(db: Session, settings: Settings, email: str) -> str | None:
+    purge_expired(db)
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None or not user.password_hash:
+        return None
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    row = db.get(EmailVerification, email)
+    if row is None:
+        row = EmailVerification(email=email, code_hash=hash_token(f"{email}:{code}"), expires_at=datetime.now(UTC))
+        db.add(row)
+    row.code_hash = hash_token(f"{email}:{code}")
+    row.expires_at = datetime.now(UTC) + timedelta(minutes=CODE_MINUTES)
+    row.attempts = 0
+    row.verified_token_hash = None
+    row.token_expires_at = None
+    db.flush()
+    sent = _send(settings, email, code)
+    if settings.app_env == "development" and not sent:
+        return code
+    return None
+
+
+def reset_password(db: Session, email: str, code: str, password: str) -> None:
+    _password_ok(password)
+    row = db.get(EmailVerification, email)
+    if row is None or row.expires_at <= datetime.now(UTC):
+        raise AppError(400, "code_expired", "That code has expired. Request a new one.")
+    if row.attempts >= MAX_ATTEMPTS:
+        raise AppError(429, "too_many_attempts", "Too many incorrect codes. Request a new one.")
+    if row.code_hash != hash_token(f"{email}:{code}"):
+        row.attempts += 1
+        raise AppError(401, "invalid_code", "That code does not match. Check the email and try again.")
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None or not user.password_hash:
+        raise AppError(400, "code_expired", "That code has expired. Request a new one.")
+    user.password_hash = hash_password(password)
+    db.delete(row)
+    db.flush()
+
+
+def _password_ok(password: str) -> None:
+    if len(password) < 8 or not re.search(r"[A-Za-z]", password) or not re.search(r"\d", password):
+        raise AppError(422, "invalid_password", "Use at least 8 characters, with a letter and a number")
 
 
 def login_user(db: Session, email: str, password: str) -> User:

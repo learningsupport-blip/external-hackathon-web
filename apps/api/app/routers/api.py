@@ -58,6 +58,7 @@ from app.schemas import (
     JudgingOut,
     LifecycleIn,
     LoginIn,
+    MessageOut,
     MilestoneIn,
     MilestoneOut,
     MyQueryOut,
@@ -74,8 +75,13 @@ from app.schemas import (
     PrizeIn,
     PrizeOut,
     QueryIn,
+    PasswordResetIn,
     RegisterIn,
     SignupOptions,
+    StaffClaimIn,
+    StaffInviteIn,
+    StaffOut,
+    StaffUpdateIn,
     StanceIn,
     StanceOut,
     QueryOut,
@@ -106,6 +112,17 @@ router = APIRouter(prefix="/api/v1")
 
 def _user_out(user: User) -> UserOut:
     return UserOut(id=user.id, email=user.email, name=user.name, avatar_url=user.avatar_url, role=user.role)
+
+
+def _staff_out(user: User) -> StaffOut:
+    return StaffOut(
+        id=user.id,
+        email=user.email,
+        name=user.name,
+        role=user.role,
+        employee_id=user.employee_id,
+        has_password=bool(user.password_hash),
+    )
 
 
 def _page_card(rows, total, page, page_size) -> Page:
@@ -207,6 +224,93 @@ def login(
     write_audit(db, action="auth.login", actor_id=user.id, entity_type="user", entity_id=str(user.id), ip=request.client.host if request.client else None)
     db.commit()
     return _user_out(user)
+
+
+@router.post("/auth/password/forgot", response_model=EmailCodeOut)
+def forgot_password(
+    payload: EmailCodeIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> EmailCodeOut:
+    check_origin(request, settings)
+    rate_limit(request, "password-forgot", limit=5, window=600)
+    dev_code = accounts.request_password_reset(db, settings, payload.email)
+    return EmailCodeOut(message="If an account exists for that email, we sent a reset code.", dev_code=dev_code)
+
+
+@router.post("/auth/password/reset", response_model=MessageOut)
+def reset_password(
+    payload: PasswordResetIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> MessageOut:
+    check_origin(request, settings)
+    rate_limit(request, "password-reset", limit=10, window=600)
+    accounts.reset_password(db, payload.email, payload.code, payload.password)
+    return MessageOut(message="Password updated. Sign in with the new password.")
+
+
+@router.post("/auth/staff/claim", response_model=UserOut)
+def claim_staff(
+    payload: StaffClaimIn,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> UserOut:
+    check_origin(request, settings)
+    rate_limit(request, "staff-claim", limit=10, window=600)
+    user = accounts.claim_staff(db, payload)
+    start_session(db, settings, user, response)
+    write_audit(db, action="auth.staff_claim", actor_id=user.id, entity_type="user", entity_id=str(user.id), ip=request.client.host if request.client else None)
+    return _user_out(user)
+
+
+@router.get("/admin/staff", response_model=list[StaffOut])
+def admin_staff(request: Request, db: Session = Depends(get_db)) -> list[StaffOut]:
+    actor = require_user(request, db)
+    require_super_admin(actor)
+    return [_staff_out(row) for row in accounts.list_staff(db)]
+
+
+@router.post("/admin/staff", response_model=StaffOut, status_code=201)
+def invite_staff(
+    payload: StaffInviteIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> StaffOut:
+    check_origin(request)
+    actor = require_user(request, db)
+    require_super_admin(actor)
+    user = accounts.invite_staff(db, payload.email, payload.role)
+    write_audit(db, action="staff.invited", actor_id=actor.id, entity_type="user", entity_id=str(user.id), metadata={"role": payload.role})
+    return _staff_out(user)
+
+
+@router.patch("/admin/staff/{user_id}", response_model=StaffOut)
+def edit_staff(
+    user_id: UUID,
+    payload: StaffUpdateIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> StaffOut:
+    check_origin(request)
+    actor = require_user(request, db)
+    require_super_admin(actor)
+    user = accounts.update_staff_role(db, user_id, payload.role)
+    write_audit(db, action="staff.role_updated", actor_id=actor.id, entity_type="user", entity_id=str(user.id), metadata={"role": payload.role})
+    return _staff_out(user)
+
+
+@router.delete("/admin/staff/{user_id}", status_code=204)
+def remove_staff(user_id: UUID, request: Request, db: Session = Depends(get_db)) -> None:
+    check_origin(request)
+    actor = require_user(request, db)
+    require_super_admin(actor)
+    accounts.delete_staff(db, actor, user_id)
+    write_audit(db, action="staff.deleted", actor_id=actor.id, entity_type="user", entity_id=str(user_id))
 
 
 @router.get("/auth/google")

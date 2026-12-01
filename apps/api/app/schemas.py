@@ -178,9 +178,7 @@ class RegisterIn(BaseModel):
     @field_validator("password")
     @classmethod
     def password_ok(cls, value: str) -> str:
-        if not re.search(r"[A-Za-z]", value) or not re.search(r"\d", value):
-            raise ValueError("Use at least 8 characters, with a letter and a number")
-        return value
+        return _password(value)
 
 
 class LoginIn(BaseModel):
@@ -191,6 +189,94 @@ class LoginIn(BaseModel):
     @classmethod
     def email_ok(cls, value: str) -> str:
         return _email(value)
+
+
+def _password(value: str) -> str:
+    if not re.search(r"[A-Za-z]", value) or not re.search(r"\d", value):
+        raise ValueError("Use at least 8 characters, with a letter and a number")
+    return value
+
+
+class StaffInviteIn(BaseModel):
+    email: str
+    role: str
+
+    @field_validator("email")
+    @classmethod
+    def email_ok(cls, value: str) -> str:
+        return _email(value)
+
+    @field_validator("role")
+    @classmethod
+    def role_ok(cls, value: str) -> str:
+        if value not in {"communicator", "editor", "coordinator"}:
+            raise ValueError("Role must be communicator, editor, or coordinator")
+        return value
+
+
+class StaffUpdateIn(BaseModel):
+    role: str
+
+    @field_validator("role")
+    @classmethod
+    def role_ok(cls, value: str) -> str:
+        if value not in {"communicator", "editor", "coordinator"}:
+            raise ValueError("Role must be communicator, editor, or coordinator")
+        return value
+
+
+class StaffOut(BaseModel):
+    id: UUID
+    email: str
+    name: str
+    role: str
+    employee_id: str | None
+    has_password: bool
+
+
+class StaffClaimIn(BaseModel):
+    email: str
+    name: str = Field(min_length=1, max_length=200)
+    employee_id: str = Field(min_length=2, max_length=32)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def email_ok(cls, value: str) -> str:
+        return _email(value)
+
+    @field_validator("name", "employee_id")
+    @classmethod
+    def text_ok(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Enter a value")
+        return cleaned
+
+    @field_validator("password")
+    @classmethod
+    def password_ok(cls, value: str) -> str:
+        return _password(value)
+
+
+class PasswordResetIn(BaseModel):
+    email: str
+    code: str = Field(min_length=6, max_length=6)
+    password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def email_ok(cls, value: str) -> str:
+        return _email(value)
+
+    @field_validator("password")
+    @classmethod
+    def password_ok(cls, value: str) -> str:
+        return _password(value)
+
+
+class MessageOut(BaseModel):
+    message: str
 
 
 class CreateUserIn(BaseModel):
