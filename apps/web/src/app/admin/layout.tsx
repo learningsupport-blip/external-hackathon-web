@@ -11,6 +11,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     if (error instanceof ApiError && error.status === 401) redirect("/login");
     throw error;
   }
-  if (user.role !== "super_admin" && user.role !== "coordinator") redirect("/");
+  const staff = ["communicator", "editor", "coordinator", "super_admin"];
+  if (!staff.includes(user.role)) redirect("/");
   return <AdminShell user={user}>{children}</AdminShell>;
 }

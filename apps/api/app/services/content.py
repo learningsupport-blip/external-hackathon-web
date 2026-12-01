@@ -555,16 +555,16 @@ def update_query(db: Session, actor: User, query_id, status: str | None, assigne
     if row is None:
         raise AppError(404, "not_found", "Question not found")
     hackathon = get_hackathon(db, row.hackathon_id)
-    from app.deps import can_edit
+    from app.deps import can_answer
 
-    if not can_edit(db, actor, hackathon):
+    if not can_answer(db, actor, hackathon):
         raise AppError(403, "forbidden", "You are not assigned to this hackathon")
     if status is not None:
         row.status = status
     if assignee_id is not None:
         assignee = db.get(User, assignee_id)
-        if assignee is None or assignee.role not in {"coordinator", "super_admin"}:
-            raise AppError(422, "invalid_assignee", "Assign a coordinator or administrator")
+        if assignee is None or assignee.role not in {"communicator", "editor", "coordinator", "super_admin"}:
+            raise AppError(422, "invalid_assignee", "Assign a staff member")
         row.assignee_id = assignee.id
     db.flush()
     return row

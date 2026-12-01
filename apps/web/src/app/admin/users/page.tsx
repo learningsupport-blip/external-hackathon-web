@@ -13,7 +13,7 @@ export default async function UsersPage() {
   const users = await api<User[]>("/api/v1/admin/users");
   return (
     <div className="space-y-6">
-      <PageHeader title="Users" body="Create a student or coordinator, or change an existing role. Hackathon assignment stays on each hackathon's Internal step." />
+      <PageHeader title="Users" body="Create a student, communicator, editor, or coordinator, or change an existing role. Hackathon assignment stays on each hackathon's Internal step." />
       <UserForm />
       <div className="overflow-x-auto rounded-xl border border-line bg-card">
         <table className="w-full min-w-[480px] text-left text-sm">

@@ -196,7 +196,7 @@ def on_lifecycle(db: Session, hackathon: Hackathon, previous: str | None = None)
     if hackathon.lifecycle in {PUBLIC_LIFECYCLES[0], PUBLIC_LIFECYCLES[1]}:
         for milestone in hackathon.milestones:
             schedule_milestone(db, hackathon, milestone)
-        if previous == Lifecycle.draft.value and hackathon.lifecycle == Lifecycle.published.value:
+        if previous in {Lifecycle.draft.value, Lifecycle.in_review.value} and hackathon.lifecycle == Lifecycle.published.value:
             announce_published(db, hackathon)
             for milestone in hackathon.milestones:
                 announce_meeting(db, hackathon, milestone)
@@ -290,7 +290,7 @@ def send_extra(db: Session, actor: User, hackathon: Hackathon, title: str, body:
 
 def list_extra(db: Session, actor: User) -> list[ExtraNotification]:
     stmt = select(ExtraNotification).join(Hackathon, Hackathon.id == ExtraNotification.hackathon_id)
-    if actor.role != Role.super_admin.value:
+    if actor.role not in {Role.super_admin.value, Role.communicator.value, Role.editor.value}:
         stmt = stmt.join(HackathonMember, HackathonMember.hackathon_id == ExtraNotification.hackathon_id).where(
             HackathonMember.user_id == actor.id, HackathonMember.is_admin.is_(True)
         )
@@ -372,12 +372,12 @@ def schedule_announcement(db: Session, hackathon: Hackathon, announcement) -> No
 
 
 def _email(settings: Settings, user: User, title: str, body: str) -> tuple[str, str | None]:
-    if not settings.resend_api_key:
-        return "skipped", "Resend is not configured"
     sent, detail = deliver(settings, user.email, title, body)
     if sent:
         return "sent", None
-    return "failed", detail or "The email could not be sent"
+    if detail is None:
+        return "skipped", "Email is not configured"
+    return "failed", detail
 
 
 def _message(db: Session, job: NotificationJob) -> tuple[str, str]:

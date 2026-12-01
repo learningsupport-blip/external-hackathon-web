@@ -18,7 +18,7 @@ export function HeaderAccount() {
   const viewer = useViewer();
   const user = viewer?.user;
   if (!user) return <SignInLink />;
-  const staff = user.role === "super_admin" || user.role === "coordinator";
+  const staff = ["communicator", "editor", "coordinator", "super_admin"].includes(user.role);
   return (
     <>
       <NavLink href="/dashboard">

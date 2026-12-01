@@ -1,3 +1,4 @@
+import os
 import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -10,7 +11,17 @@ from sqlalchemy.orm import Session
 from app.catalog import all_categories
 from app.config import Settings, get_settings
 from app.database import get_db
-from app.deps import check_origin, rate_limit, require_editor, require_staff, require_super_admin, require_user, user_from_request
+from app.deps import (
+    can_notify,
+    check_origin,
+    rate_limit,
+    require_builder,
+    require_editor,
+    require_staff,
+    require_super_admin,
+    require_user,
+    user_from_request,
+)
 from app.errors import AppError
 from app.models import User
 from app.schemas import (
@@ -229,7 +240,7 @@ def google_callback(
         avatar_url=profile.get("picture"),
         google_sub=profile.get("sub"),
     )
-    destination = "/admin" if user.role in {"coordinator", "super_admin"} else "/"
+    destination = "/admin" if user.role != "student" else "/"
     redirect = RedirectResponse(f"{settings.web_origin}{destination}", status_code=302)
     start_session(db, settings, user, redirect)
     redirect.delete_cookie("oauth_state", path="/")
@@ -446,7 +457,7 @@ def create_hackathon(
 ) -> HackathonAdmin:
     check_origin(request, settings)
     user = require_user(request, db)
-    require_staff(user)
+    require_builder(user)
     return service.to_admin(service.create_hackathon(db, settings, user, payload))
 
 
@@ -460,7 +471,7 @@ def extract_hackathon_import(
     check_origin(request, settings)
     rate_limit(request, "import-extract", limit=8, window=600)
     user = require_user(request, db)
-    require_staff(user)
+    require_builder(user)
     proposal, sources, missing = importing.extract_from_url(settings, payload.url)
     status = sheets.sheet_status(settings)
     sheet_row = None
@@ -488,7 +499,7 @@ def hackathon_sheet_status(
     settings: Settings = Depends(get_settings),
 ) -> SheetStatusOut:
     user = require_user(request, db)
-    require_staff(user)
+    require_builder(user)
     return SheetStatusOut(**sheets.sheet_status(settings))
 
 
@@ -500,7 +511,7 @@ def import_ready_sheet_rows(
 ) -> SheetImportOut:
     check_origin(request, settings)
     user = require_user(request, db)
-    require_staff(user)
+    require_builder(user)
     result = sheets.pull_ready(db, settings, user)
     return SheetImportOut(
         created_count=len(result["created_ids"]),
@@ -518,7 +529,7 @@ def commit_hackathon_import(
 ) -> HackathonAdmin:
     check_origin(request, settings)
     user = require_user(request, db)
-    require_staff(user)
+    require_builder(user)
     return service.to_admin(importing.commit_import(db, settings, user, payload.proposal))
 
 
@@ -1079,7 +1090,8 @@ def create_notification(payload: ExtraNoticeIn, request: Request, db: Session = 
     user = require_user(request, db)
     require_staff(user)
     hackathon = service.get_hackathon(db, payload.hackathon_id)
-    require_editor(db, user, hackathon)
+    if not can_notify(db, user, hackathon):
+        raise AppError(403, "forbidden", "You cannot send notifications")
     if hackathon.lifecycle not in {"published", "postponed", "completed"}:
         raise AppError(422, "not_live", "Publish the hackathon before sending an extra notification")
     notice = notify.send_extra(db, user, hackathon, payload.title, payload.body)
@@ -1111,10 +1123,20 @@ def admin_users(request: Request, db: Session = Depends(get_db)) -> list[UserOut
     return [_user_out(row) for row in rows]
 
 
-@router.post("/internal/jobs/tick")
+@router.api_route("/internal/jobs/tick", methods=["GET", "POST"])
 def job_tick(request: Request, db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict:
-    secret = request.headers.get("x-job-secret", "")
-    if not settings.job_tick_secret or secret != settings.job_tick_secret:
+    if not _job_authorized(request, settings):
         raise AppError(401, "unauthorized", "Job tick secret is missing or incorrect")
     completed = service.complete_overdue(db)
     return {"processed": notify.tick(db, settings), "completed": completed}
+
+
+def _job_authorized(request: Request, settings: Settings) -> bool:
+    allowed = {settings.job_tick_secret, os.environ.get("CRON_SECRET", "")}
+    allowed.discard("")
+    if not allowed:
+        return False
+    header = request.headers.get("x-job-secret", "")
+    authorization = request.headers.get("authorization", "")
+    bearer = authorization[7:].strip() if authorization.lower().startswith("bearer ") else ""
+    return header in allowed or bearer in allowed

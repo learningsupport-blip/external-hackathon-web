@@ -16,7 +16,7 @@ export default async function AdminQueriesPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Questions" body="Questions from students on hackathons you can edit. Private questions stay off the public page." />
-      <QueryInbox queries={queries} staff={staff.filter((person) => person.role === "coordinator" || person.role === "super_admin")} />
+      <QueryInbox queries={queries} staff={staff.filter((person) => ["communicator", "editor", "coordinator", "super_admin"].includes(person.role))} />
     </div>
   );
 }

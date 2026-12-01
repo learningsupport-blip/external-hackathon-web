@@ -3,6 +3,7 @@ const tones: Record<string, string> = {
   upcoming: "border-amber-300 bg-amber-100 text-amber-900",
   closed: "border-slate-300 bg-slate-100 text-slate-600",
   draft: "border-slate-300 bg-slate-100 text-slate-600",
+  in_review: "border-amber-300 bg-amber-100 text-amber-900",
   published: "border-indigo-300 bg-indigo-100 text-indigo-900",
   postponed: "border-amber-300 bg-amber-100 text-amber-900",
   cancelled: "border-rose-300 bg-rose-100 text-rose-900",
