@@ -52,9 +52,18 @@ def require_user(request: Request, db: Session) -> User:
     return user
 
 
+STAFF_ROLES = {Role.communicator.value, Role.editor.value, Role.coordinator.value, Role.super_admin.value}
+BUILDER_ROLES = {Role.editor.value, Role.coordinator.value, Role.super_admin.value}
+
+
 def require_staff(user: User) -> None:
-    if user.role not in {Role.coordinator.value, Role.super_admin.value}:
-        raise AppError(403, "forbidden", "This action is limited to coordinators and administrators")
+    if user.role not in STAFF_ROLES:
+        raise AppError(403, "forbidden", "This action is limited to staff")
+
+
+def require_builder(user: User) -> None:
+    if user.role not in BUILDER_ROLES:
+        raise AppError(403, "forbidden", "This action is limited to editors and administrators")
 
 
 def require_super_admin(user: User) -> None:
@@ -65,10 +74,26 @@ def require_super_admin(user: User) -> None:
 def can_edit(db: Session, user: User, hackathon: Hackathon) -> bool:
     if user.role == Role.super_admin.value:
         return True
+    if user.role == Role.editor.value:
+        return hackathon.lifecycle in {"draft", "in_review"}
     if user.role != Role.coordinator.value:
         return False
     row = get_member(db, hackathon.id, user.id)
     return row is not None and row.is_admin
+
+
+def can_answer(db: Session, user: User, hackathon: Hackathon) -> bool:
+    if user.role in {Role.super_admin.value, Role.editor.value, Role.communicator.value}:
+        return True
+    return can_edit(db, user, hackathon)
+
+
+def can_notify(db: Session, user: User, hackathon: Hackathon) -> bool:
+    if user.role in {Role.super_admin.value, Role.communicator.value}:
+        return True
+    if user.role == Role.editor.value:
+        return False
+    return can_edit(db, user, hackathon)
 
 
 def require_editor(db: Session, user: User, hackathon: Hackathon) -> None:

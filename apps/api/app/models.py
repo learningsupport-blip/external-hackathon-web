@@ -28,12 +28,15 @@ def _uuid() -> uuid.UUID:
 
 class Role(str, enum.Enum):
     student = "student"
+    communicator = "communicator"
+    editor = "editor"
     coordinator = "coordinator"
     super_admin = "super_admin"
 
 
 class Lifecycle(str, enum.Enum):
     draft = "draft"
+    in_review = "in_review"
     published = "published"
     postponed = "postponed"
     cancelled = "cancelled"
@@ -45,7 +48,8 @@ PUBLIC_LIFECYCLES = (Lifecycle.published.value, Lifecycle.postponed.value, Lifec
 ACTIVE_LIFECYCLES = (Lifecycle.published.value, Lifecycle.postponed.value)
 
 TRANSITIONS: dict[str, set[str]] = {
-    Lifecycle.draft.value: {Lifecycle.published.value},
+    Lifecycle.draft.value: {Lifecycle.in_review.value, Lifecycle.published.value},
+    Lifecycle.in_review.value: {Lifecycle.published.value, Lifecycle.draft.value},
     Lifecycle.published.value: {
         Lifecycle.postponed.value,
         Lifecycle.cancelled.value,
@@ -117,7 +121,7 @@ class Hackathon(Base):
     __tablename__ = "hackathons"
     __table_args__ = (
         CheckConstraint(
-            "lifecycle in ('draft','published','postponed','cancelled','archived','completed')",
+            "lifecycle in ('draft','in_review','published','postponed','cancelled','archived','completed')",
             name="ck_hackathons_lifecycle",
         ),
     )

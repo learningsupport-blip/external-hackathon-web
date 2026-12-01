@@ -26,7 +26,7 @@ MILESTONE_TYPES = {
 VISIBILITIES = {"public", "internal"}
 RESOURCE_KINDS = {"guidelines", "rulebook", "problem_statement", "template", "video", "reference", "other"}
 TAG_KINDS = {"tag", "theme", "technology"}
-LIFECYCLES = {"draft", "published", "postponed", "cancelled", "archived", "completed"}
+LIFECYCLES = {"draft", "in_review", "published", "postponed", "cancelled", "archived", "completed"}
 SECTION_KEYS = {"eligibility", "participation", "themes", "submission", "prizes", "judging", "preparation", "dates"}
 INFO_STATES = {"confirmed", "not_announced", "not_specified", "awaiting_confirmation", "not_applicable"}
 VERIFICATION_STATES = {"unverified", "verified", "needs_review"}
@@ -206,8 +206,8 @@ class CreateUserIn(BaseModel):
     @field_validator("role")
     @classmethod
     def role_ok(cls, value: str) -> str:
-        if value not in {"student", "coordinator"}:
-            raise ValueError("Role must be student or coordinator")
+        if value not in {"student", "communicator", "editor", "coordinator"}:
+            raise ValueError("Role must be student, communicator, editor, or coordinator")
         return value
 
 
@@ -499,6 +499,12 @@ class StanceIn(BaseModel):
 class StanceOut(BaseModel):
     hackathon_slug: str
     stance: str
+
+
+class ViewerSummaryOut(BaseModel):
+    user: UserOut
+    stances: list[StanceOut]
+    interests: list[str]
 
 
 class QueryIn(BaseModel):
@@ -956,6 +962,7 @@ class HomeOut(BaseModel):
     categories: list[CategoryOut]
     due: list[HackathonCard]
     deadlines: list[CalendarEvent]
+    registration_closed: list[HackathonCard]
 
 
 class ImportUrlIn(BaseModel):

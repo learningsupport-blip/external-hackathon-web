@@ -32,13 +32,27 @@ const sections = [
 ] as const;
 
 const transitions: Record<string, string[]> = {
-  draft: ["published"],
+  draft: ["in_review", "published"],
+  in_review: ["published", "draft"],
   published: ["postponed", "cancelled", "archived", "completed"],
   postponed: ["published", "cancelled", "archived"],
   completed: ["archived", "published"],
   cancelled: ["draft"],
   archived: ["draft"],
 };
+
+function nextStatuses(lifecycle: string, role: string) {
+  const choices = transitions[lifecycle] || [];
+  if (role === "super_admin") return choices;
+  return choices.filter((target) => target !== "published");
+}
+
+function statusLabel(target: string) {
+  if (target === "in_review") return "Submit for approval";
+  if (target === "published") return "Publish";
+  if (target === "draft") return "Return to draft";
+  return target;
+}
 
 type FormValues = {
   name: string;
@@ -579,11 +593,12 @@ export function HackathonEditor({ initial, categories, role }: { initial: Hackat
 
         {section === "publish" ? (
           <div className="space-y-3">
-            <p className="text-sm">Current status: <span className="font-semibold capitalize">{hackathon.lifecycle}</span></p>
+            <p className="text-sm">Current status: <span className="font-semibold capitalize">{hackathon.lifecycle.replace("_", " ")}</span></p>
+            {role !== "super_admin" ? <p className="text-sm text-muted">Submitting sends this to a super administrator. Students are told only after it is published.</p> : null}
             <div className="flex flex-wrap gap-2">
-              {(transitions[hackathon.lifecycle] || []).map((target) => (
+              {nextStatuses(hackathon.lifecycle, role).map((target) => (
                 <button key={target} className="rounded-full border border-line px-4 py-2 text-sm font-semibold capitalize" onClick={async () => {
-                  if (!window.confirm(`Move this hackathon to ${target}?`)) return;
+                  if (!window.confirm(`${statusLabel(target)}?`)) return;
                   try {
                     const next = (await send(`/api/v1/admin/hackathons/${hackathon.id}/lifecycle`, "POST", { lifecycle: target })) as HackathonAdmin;
                     setHackathon(next);
@@ -591,7 +606,7 @@ export function HackathonEditor({ initial, categories, role }: { initial: Hackat
                   } catch (caught) {
                     setError(caught instanceof Error ? caught.message : "Update failed");
                   }
-                }} type="button">{target}</button>
+                }} type="button">{statusLabel(target)}</button>
               ))}
             </div>
             {hackathon.lifecycle === "draft" || hackathon.lifecycle === "published" ? (

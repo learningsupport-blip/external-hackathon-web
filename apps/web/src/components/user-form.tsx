@@ -34,6 +34,8 @@ export function UserForm() {
       <input className="rounded-lg border border-line px-3 py-2 text-sm" name="email" placeholder="Email" required type="email" />
       <select className="rounded-lg border border-line px-3 py-2 text-sm" name="role" defaultValue="student">
         <option value="student">Student</option>
+        <option value="communicator">Communicator</option>
+        <option value="editor">Editor</option>
         <option value="coordinator">Coordinator</option>
       </select>
       <button className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white" type="submit">Save user</button>

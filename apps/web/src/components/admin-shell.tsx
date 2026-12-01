@@ -17,10 +17,18 @@ const links = [
   ["/admin/users", "Users"],
 ];
 
+const navFor: Record<string, string[]> = {
+  communicator: ["/admin", "/admin/queries", "/admin/notifications"],
+  editor: ["/admin", "/admin/hackathons", "/admin/calendar", "/admin/queries"],
+  coordinator: ["/admin", "/admin/hackathons", "/admin/calendar", "/admin/queries", "/admin/notifications", "/admin/announcements"],
+  super_admin: links.map(([href]) => href),
+};
+
 export function AdminShell({ user, children }: { user: User; children: React.ReactNode }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
-  const visible = links.filter(([href]) => href !== "/admin/users" || user.role === "super_admin");
+  const allowed = new Set(navFor[user.role] || ["/admin"]);
+  const visible = links.filter(([href]) => allowed.has(href));
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[240px_1fr]">
       <div className="flex items-center justify-between border-b-[1.5px] border-ink bg-card px-4 py-3 lg:hidden">

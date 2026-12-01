@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { formatWhen, REGISTRATION_LABEL } from "@/lib/format";
-import type { HackathonCard, PageResult } from "@/lib/types";
+import type { HackathonCard, PageResult, User } from "@/lib/types";
 import { HackathonRowActions } from "@/components/hackathon-row-actions";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -11,8 +11,19 @@ export const dynamic = "force-dynamic";
 
 type Search = { q?: string; lifecycle?: string; sort?: string; page?: string };
 
+const statuses = [
+  ["draft", "Draft"],
+  ["in_review", "Awaiting approval"],
+  ["published", "Published"],
+  ["postponed", "Postponed"],
+  ["completed", "Completed"],
+  ["cancelled", "Cancelled"],
+  ["archived", "Archived"],
+];
+
 export default async function AdminHackathonsPage({ searchParams }: { searchParams: Promise<Search> }) {
   const params = await searchParams;
+  const me = await api<User>("/api/v1/auth/me");
   const query = new URLSearchParams();
   if (params.q) query.set("q", params.q);
   if (params.lifecycle) query.set("lifecycle", params.lifecycle);
@@ -29,17 +40,24 @@ export default async function AdminHackathonsPage({ searchParams }: { searchPara
   return (
     <div className="space-y-4">
       <PageHeader title="Hackathons" body={`${page.total} in this view`}>
-        <div className="flex gap-2">
-          <Link className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white" href="/admin/hackathons/import">Import with AI</Link>
-          <Link className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white" href="/admin/hackathons/new">Create</Link>
+        <div className="flex flex-wrap gap-2">
+          {me.role === "super_admin" ? (
+            <Link className="rounded-lg border border-line px-4 py-2 text-sm font-semibold" href="/admin/hackathons?lifecycle=in_review">Awaiting approval</Link>
+          ) : null}
+          {me.role !== "communicator" ? (
+            <>
+              <Link className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white" href="/admin/hackathons/import">Import with AI</Link>
+              <Link className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white" href="/admin/hackathons/new">Create</Link>
+            </>
+          ) : null}
         </div>
       </PageHeader>
       <form className="grid gap-2 rounded-xl border border-line bg-card p-3 sm:grid-cols-4">
         <input className="rounded-lg border border-line px-3 py-2 text-sm sm:col-span-2" defaultValue={params.q || ""} name="q" placeholder="Search name or organiser" />
         <select className="rounded-lg border border-line px-3 py-2 text-sm" defaultValue={params.lifecycle || ""} name="lifecycle">
           <option value="">All statuses</option>
-          {["draft", "published", "postponed", "completed", "cancelled", "archived"].map((item) => (
-            <option key={item} value={item}>{item}</option>
+          {statuses.map(([value, label]) => (
+            <option key={value} value={value}>{label}</option>
           ))}
         </select>
         <select className="rounded-lg border border-line px-3 py-2 text-sm" defaultValue={params.sort || "updated"} name="sort">
@@ -68,7 +86,7 @@ export default async function AdminHackathonsPage({ searchParams }: { searchPara
                     <p className="font-medium">{item.name}</p>
                     <p className="text-muted">{item.organiser}</p>
                   </td>
-                  <td className="px-4 py-3"><Badge tone={item.lifecycle}>{item.lifecycle}</Badge></td>
+                  <td className="px-4 py-3"><Badge tone={item.lifecycle}>{statuses.find(([value]) => value === item.lifecycle)?.[1] || item.lifecycle}</Badge></td>
                   <td className="px-4 py-3"><Badge tone={item.registration_state}>{REGISTRATION_LABEL[item.registration_state] || item.registration_state}</Badge></td>
                   <td className="px-4 py-3 text-muted">{item.next_deadline_at ? formatWhen(item.next_deadline_at, item.timezone) : "—"}</td>
                   <td className="px-4 py-3 text-right">

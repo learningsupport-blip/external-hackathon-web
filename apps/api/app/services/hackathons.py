@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import Select, String, cast, func, or_, select
+from sqlalchemy import Select, String, and_, cast, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.catalog import category_by_id
@@ -102,6 +102,7 @@ LOAD = (
     selectinload(Hackathon.members).selectinload(HackathonMember.user),
     selectinload(Hackathon.queries),
 )
+CARD_LOAD = (selectinload(Hackathon.milestones),)
 
 STANDARD_MILESTONES = (
     ("Registration opens", "registration_opens"),
@@ -150,10 +151,23 @@ def next_deadline(hackathon: Hackathon, now: datetime | None = None) -> tuple[da
 def due_soon(db: Session, *, days: int = 3) -> list[Hackathon]:
     now = datetime.now(UTC)
     horizon = now + timedelta(days=days)
+    milestone_when = func.coalesce(Milestone.ends_at, Milestone.starts_at)
+    soon_ids = select(Milestone.hackathon_id).where(
+        Milestone.visibility == "public",
+        milestone_when >= now,
+        milestone_when <= horizon,
+    )
     rows = db.scalars(
         select(Hackathon)
-        .where(Hackathon.lifecycle.in_((Lifecycle.published.value, Lifecycle.postponed.value)))
-        .options(*LOAD)
+        .where(
+            Hackathon.lifecycle.in_((Lifecycle.published.value, Lifecycle.postponed.value)),
+            or_(
+                Hackathon.id.in_(soon_ids),
+                and_(Hackathon.registration_closes_at >= now, Hackathon.registration_closes_at <= horizon),
+                and_(Hackathon.submission_deadline >= now, Hackathon.submission_deadline <= horizon),
+            ),
+        )
+        .options(*CARD_LOAD)
     ).unique().all()
     ranked: list[tuple[datetime, Hackathon]] = []
     for hackathon in rows:
@@ -473,7 +487,7 @@ def create_hackathon(db: Session, settings: Settings, actor: User, payload: Hack
     hackathon.section_states = default_sections(SECTION_KEYS)
     db.add(hackathon)
     db.flush()
-    if actor.role == Role.coordinator.value:
+    if actor.role in {Role.coordinator.value, Role.editor.value}:
         ensure_member(db, hackathon.id, actor.id).is_admin = True
     record_history(
         db,
@@ -567,11 +581,36 @@ def update_hackathon(db: Session, actor: User, hackathon: Hackathon, payload: Ha
 
 def complete_overdue(db: Session) -> int:
     now = datetime.now(UTC)
+
+    def milestone_match(past: bool):
+        when = func.coalesce(Milestone.ends_at, Milestone.starts_at)
+        return exists(
+            select(Milestone.id).where(
+                Milestone.hackathon_id == Hackathon.id,
+                Milestone.visibility == "public",
+                when.is_not(None),
+                when <= now if past else when > now,
+            )
+        )
     rows = db.scalars(
-        select(Hackathon)
-        .where(Hackathon.lifecycle.in_((Lifecycle.published.value, Lifecycle.postponed.value)))
-        .options(*LOAD)
-    ).unique().all()
+        select(Hackathon).where(
+            Hackathon.lifecycle.in_((Lifecycle.published.value, Lifecycle.postponed.value)),
+            or_(
+                and_(Hackathon.submission_deadline.is_not(None), Hackathon.submission_deadline <= now),
+                and_(
+                    Hackathon.submission_deadline.is_(None),
+                    Hackathon.registration_closes_at.is_not(None),
+                    Hackathon.registration_closes_at <= now,
+                ),
+                and_(
+                    Hackathon.submission_deadline.is_(None),
+                    Hackathon.registration_closes_at.is_(None),
+                    milestone_match(True),
+                    ~milestone_match(False),
+                ),
+            ),
+        )
+    ).all()
     changed = 0
     for hackathon in rows:
         deadline = notifications.event_deadline(hackathon, now)
@@ -638,6 +677,8 @@ def change_lifecycle(db: Session, actor: User, hackathon: Hackathon, target: str
     allowed = TRANSITIONS.get(hackathon.lifecycle, set())
     if target not in allowed:
         raise AppError(409, "invalid_transition", f"Cannot move a {hackathon.lifecycle} hackathon to {target}")
+    if target == Lifecycle.published.value and actor.role != Role.super_admin.value:
+        raise AppError(403, "forbidden", "Only a super administrator can publish a hackathon")
     previous = hackathon.lifecycle
     hackathon.lifecycle = target
     if target == Lifecycle.published.value and hackathon.published_at is None:
@@ -964,6 +1005,23 @@ def _order(stmt: Select, sort: str) -> Select:
     return stmt.order_by(Hackathon.published_at.desc().nulls_last(), Hackathon.created_at.desc())
 
 
+def registration_closed(db: Session, *, limit: int = 12) -> list[Hackathon]:
+    now = datetime.now(UTC)
+    stmt = (
+        select(Hackathon)
+        .where(
+            Hackathon.lifecycle.in_(PUBLIC_LIFECYCLES),
+            Hackathon.registration_closes_at.is_not(None),
+            Hackathon.registration_closes_at < now,
+            or_(Hackathon.submission_deadline.is_(None), Hackathon.submission_deadline > now),
+        )
+        .options(*CARD_LOAD)
+        .order_by(Hackathon.registration_closes_at.desc(), Hackathon.name.asc())
+        .limit(limit)
+    )
+    return list(db.scalars(stmt).unique().all())
+
+
 def list_public(
     db: Session,
     *,
@@ -977,10 +1035,23 @@ def list_public(
     featured: bool | None,
     page: int,
     page_size: int,
+    browse: bool = True,
 ) -> tuple[list[Hackathon], int]:
-    clauses = [Hackathon.lifecycle.in_(PUBLIC_LIFECYCLES), *_filters(q, category, mode, participation, difficulty, registration, None, featured)]
+    now = datetime.now(UTC)
+    if browse:
+        scope = [
+            Hackathon.lifecycle.in_((Lifecycle.published.value, Lifecycle.postponed.value)),
+            or_(Hackathon.submission_deadline.is_(None), Hackathon.submission_deadline > now),
+            or_(Hackathon.registration_closes_at.is_(None), Hackathon.registration_closes_at >= now),
+        ]
+    else:
+        scope = [Hackathon.lifecycle.in_(PUBLIC_LIFECYCLES)]
+    clauses = [
+        *scope,
+        *_filters(q, category, mode, participation, difficulty, registration, None, featured),
+    ]
     total = db.scalar(select(func.count(func.distinct(Hackathon.id))).where(*clauses)) or 0
-    stmt = _order(select(Hackathon).where(*clauses).options(*LOAD), sort)
+    stmt = _order(select(Hackathon).where(*clauses).options(*CARD_LOAD), sort)
     rows = db.scalars(stmt.offset((page - 1) * page_size).limit(page_size)).unique().all()
     return list(rows), total
 
@@ -990,7 +1061,7 @@ def list_admin(
 ) -> tuple[list[Hackathon], int]:
     clauses = _filters(q, None, None, None, None, None, lifecycle, None)
     stmt = select(Hackathon)
-    if actor.role != Role.super_admin.value:
+    if actor.role not in {Role.super_admin.value, Role.editor.value, Role.communicator.value}:
         stmt = stmt.join(HackathonMember, HackathonMember.hackathon_id == Hackathon.id).where(
             HackathonMember.user_id == actor.id, HackathonMember.is_admin.is_(True)
         )
@@ -1009,7 +1080,7 @@ def list_admin(
 
 
 def scoped_ids(db: Session, actor: User) -> list[UUID] | None:
-    if actor.role == Role.super_admin.value:
+    if actor.role in {Role.super_admin.value, Role.editor.value, Role.communicator.value}:
         return None
     return list(
         db.scalars(
